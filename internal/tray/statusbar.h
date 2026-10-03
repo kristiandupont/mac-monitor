@@ -11,7 +11,17 @@ void setIconFrame(float angleDeg, float r, float g, float b);
 void addMenuItemCStr(const char* title, int itemID);
 void addCheckboxMenuItemCStr(const char* title, int itemID, int checked);
 void setMenuItemChecked(int itemID, int checked);
+void setMenuItemEnabled(int itemID, int enabled);
+void setMenuItemHidden(int itemID, int hidden);
+// Call during setup, before runCocoaApp.
+void setMenuItemIndent(int itemID, int level);
 void addMenuSeparatorItem(void);
+
+// Modal dialogs. Call from a background thread; they block until dismissed.
+// promptForPassword returns a malloc'd string (caller frees), or NULL if
+// cancelled. It asks twice and checks the entries match and are long enough.
+char* promptForPassword(const char* title, const char* info, const char* button, int minLength);
+void  showAlert(const char* title, const char* info);
 
 // NSUserDefaults persistence helpers.
 void saveUserDefaultBool(const char* key, int value);

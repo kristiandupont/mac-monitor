@@ -127,6 +127,22 @@ void setMenuItemChecked(int itemID, int checked) {
     });
 }
 
+void setMenuItemEnabled(int itemID, int enabled) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [gMenu itemWithTag:itemID].enabled = enabled ? YES : NO;
+    });
+}
+
+void setMenuItemHidden(int itemID, int hidden) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [gMenu itemWithTag:itemID].hidden = hidden ? YES : NO;
+    });
+}
+
+void setMenuItemIndent(int itemID, int level) {
+    [gMenu itemWithTag:itemID].indentationLevel = level;
+}
+
 void addMenuSeparatorItem(void) {
     [gMenu addItem:[NSMenuItem separatorItem]];
 }
@@ -166,4 +182,90 @@ int appIsDarkMode(void) {
         NSAppearanceNameAqua, NSAppearanceNameDarkAqua
     ]];
     return [best isEqualToString:NSAppearanceNameDarkAqua] ? 1 : 0;
+}
+
+// ── dialogs ──────────────────────────────────────────────────────────────────
+
+// Dialogs run via performSelectorOnMainThread rather than dispatch_sync: a
+// modal loop inside a main-queue block would stall setIconFrame's main-queue
+// updates (the fan icon) until the dialog closed.
+@interface Dialog : NSObject
+@property (copy) NSString* title;
+@property (copy) NSString* info;
+@property (copy) NSString* button;
+@property (assign) int minLength;
+@property (copy) NSString* result;
+@end
+
+@implementation Dialog
+- (void)activate {
+    if (@available(macOS 14.0, *)) {
+        [NSApp activate];
+    } else {
+        [NSApp activateIgnoringOtherApps:YES];
+    }
+}
+
+- (void)promptPassword {
+    [self activate];
+    NSSecureTextField* pw = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 30, 260, 24)];
+    NSSecureTextField* confirm = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(0, 0, 260, 24)];
+    pw.placeholderString = @"Password";
+    confirm.placeholderString = @"Confirm password";
+    pw.nextKeyView = confirm;
+    confirm.nextKeyView = pw;
+    NSView* fields = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 260, 54)];
+    [fields addSubview:pw];
+    [fields addSubview:confirm];
+
+    NSString* problem = nil;
+    while (YES) {
+        NSAlert* alert = [[NSAlert alloc] init];
+        alert.messageText = self.title;
+        alert.informativeText = problem ? [NSString stringWithFormat:@"%@\n\n%@", self.info, problem] : self.info;
+        [alert addButtonWithTitle:self.button];
+        [alert addButtonWithTitle:@"Cancel"];
+        alert.accessoryView = fields;
+        [alert layout];
+        alert.window.initialFirstResponder = pw;
+        if ([alert runModal] != NSAlertFirstButtonReturn) {
+            self.result = nil;
+            return;
+        }
+        if ((int)pw.stringValue.length < self.minLength) {
+            problem = [NSString stringWithFormat:@"⚠️ Use at least %d characters.", self.minLength];
+        } else if (![pw.stringValue isEqualToString:confirm.stringValue]) {
+            problem = @"⚠️ The passwords don't match.";
+        } else {
+            self.result = pw.stringValue;
+            return;
+        }
+        confirm.stringValue = @"";
+    }
+}
+
+- (void)showAlert {
+    [self activate];
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = self.title;
+    alert.informativeText = self.info;
+    [alert runModal];
+}
+@end
+
+char* promptForPassword(const char* title, const char* info, const char* button, int minLength) {
+    Dialog* d = [[Dialog alloc] init];
+    d.title = [NSString stringWithUTF8String:title];
+    d.info = [NSString stringWithUTF8String:info];
+    d.button = [NSString stringWithUTF8String:button];
+    d.minLength = minLength;
+    [d performSelectorOnMainThread:@selector(promptPassword) withObject:nil waitUntilDone:YES];
+    return d.result ? strdup(d.result.UTF8String) : NULL;
+}
+
+void showAlert(const char* title, const char* info) {
+    Dialog* d = [[Dialog alloc] init];
+    d.title = [NSString stringWithUTF8String:title];
+    d.info = [NSString stringWithUTF8String:info];
+    [d performSelectorOnMainThread:@selector(showAlert) withObject:nil waitUntilDone:YES];
 }

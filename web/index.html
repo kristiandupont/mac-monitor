@@ -21,6 +21,22 @@
         font-size: 14px;
         min-height: 100vh;
       }
+      /* Process actions appear on hover; always on touch screens. */
+      .proc-row:hover {
+        background: #1c2128;
+      }
+      .proc-row .proc-actions {
+        visibility: hidden;
+      }
+      .proc-row:hover .proc-actions,
+      .proc-row:focus-within .proc-actions {
+        visibility: visible;
+      }
+      @media (hover: none) {
+        .proc-row .proc-actions {
+          visibility: visible;
+        }
+      }
     </style>
   </head>
   <body>

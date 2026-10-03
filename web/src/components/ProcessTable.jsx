@@ -1,10 +1,11 @@
-import {fmtSize} from "../utils.js";
+import {fmtSize, sortProcesses} from "../utils.js";
 
 const COL = {
   name:    {label: "Process",  flex: "1 1 auto",   align: "left"},
   cpu:     {label: "CPU %",    flex: "0 0 80px",   align: "right"},
   mem:     {label: "Memory",   flex: "0 0 90px",   align: "right"},
   pid:     {label: "PID",      flex: "0 0 60px",   align: "right"},
+  actions: {label: "",         flex: "0 0 210px",  align: "right"},
 };
 
 const cellStyle = (col) =>
@@ -13,7 +14,15 @@ const cellStyle = (col) =>
 const headerStyle = (col) =>
   `${cellStyle(col)} font-size: 11px; color: #8b949e; text-transform: uppercase; letter-spacing: 0.06em;`;
 
-export function ProcessTable({processes, cpuReady}) {
+const button = (color = "#8b949e") =>
+  `padding: 1px 8px; margin-left: 4px; border-radius: 12px; border: 1px solid #30363d; background: transparent; color: ${color}; font-size: 11px; cursor: pointer;`;
+
+const badge = "margin-left: 8px; padding: 0 6px; border-radius: 8px; border: 1px solid #d29922; color: #d29922; font-size: 11px;";
+
+// processes: GET /api/processes `processes` (or null while loading)
+// canControl: false in the App Store build, where processes can't be signalled
+// onSignal(process, action): action is "terminate" | "kill" | "pause" | "resume"
+export function ProcessTable({processes, cpuReady, canControl, error, onSignal}) {
   if (!processes) {
     return (
       <p style="color: #8b949e; text-align: center; padding: 40px 0;">
@@ -22,32 +31,60 @@ export function ProcessTable({processes, cpuReady}) {
     );
   }
 
-  const sorted = [...processes].sort((a, b) => b.cpu_percent - a.cpu_percent);
+  const sorted = sortProcesses(processes);
+  const confirmed = (p, action) =>
+    confirm(`${action} ${p.name} (PID ${p.pid})? Unsaved work may be lost.`);
 
   return (
     <div style="font-size: 13px; color: #e6edf3;">
+      {error && <p style="color: #f85149; margin-bottom: 12px;">{error}</p>}
+
       {/* header */}
       <div style="display: flex; border-bottom: 1px solid #30363d; margin-bottom: 2px;">
         <span style={headerStyle(COL.name)}>{COL.name.label}</span>
         <span style={headerStyle(COL.cpu)}>{COL.cpu.label}</span>
         <span style={headerStyle(COL.mem)}>{COL.mem.label}</span>
         <span style={headerStyle(COL.pid)}>{COL.pid.label}</span>
+        {canControl && <span style={headerStyle(COL.actions)} />}
       </div>
 
       {/* rows */}
       <div style="max-height: 70vh; overflow-y: auto; scrollbar-gutter: stable;">
-        {sorted.map(p => (
-          <div key={p.pid}
-            style="display: flex; border-bottom: 1px solid #21262d; align-items: center;"
-          >
-            <span style={cellStyle(COL.name)} title={p.name}>{p.name}</span>
-            <span style={`${cellStyle(COL.cpu)}; color: ${cpuColor(p.cpu_percent)};`}>
-              {cpuReady ? p.cpu_percent.toFixed(1) : ""}
-            </span>
-            <span style={cellStyle(COL.mem)}>{fmtSize(p.mem_rss)}</span>
-            <span style={`${cellStyle(COL.pid)}; color: #8b949e;`}>{p.pid}</span>
-          </div>
-        ))}
+        {sorted.map(p => {
+          const paused = p.state === "stopped";
+          return (
+            <div key={p.pid} class="proc-row"
+              style="display: flex; border-bottom: 1px solid #21262d; align-items: center;"
+            >
+              <span style={cellStyle(COL.name)} title={p.name}>
+                {p.name}
+                {paused && <span style={badge}>Paused</span>}
+              </span>
+              <span style={`${cellStyle(COL.cpu)}; color: ${cpuColor(p.cpu_percent)};`}>
+                {cpuReady ? p.cpu_percent.toFixed(1) : ""}
+              </span>
+              <span style={cellStyle(COL.mem)}>{fmtSize(p.mem_rss)}</span>
+              <span style={`${cellStyle(COL.pid)}; color: #8b949e;`}>{p.pid}</span>
+              {canControl && (
+                <span class="proc-actions" style={`${cellStyle(COL.actions)}; padding-top: 3px; padding-bottom: 3px;`}>
+                  {p.own && (
+                    <>
+                      <button style={button()} onclick={() => onSignal(p, paused ? "resume" : "pause")}>
+                        {paused ? "Resume" : "Pause"}
+                      </button>
+                      <button style={button()} onclick={() => confirmed(p, "Quit") && onSignal(p, "terminate")}>
+                        Quit
+                      </button>
+                      <button style={button("#f85149")} onclick={() => confirmed(p, "Force quit") && onSignal(p, "kill")}>
+                        Force Quit
+                      </button>
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

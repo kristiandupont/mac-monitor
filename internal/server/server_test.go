@@ -176,3 +176,24 @@ func TestIgnoreEndpoints(t *testing.T) {
 		t.Errorf("unignore: got %d, ignored %v", code, fake.ignored)
 	}
 }
+
+func TestSignalEndpointErrors(t *testing.T) {
+	srv, _ := newTestServer(t)
+	post := func(contentType, body string) int {
+		req := local(httptest.NewRequest("POST", "/api/processes/signal", strings.NewReader(body)))
+		req.Header.Set("Content-Type", contentType)
+		return serve(srv, req).Code
+	}
+	if code := post("text/plain", `{"pid":1,"start":0,"action":"kill"}`); code != http.StatusUnsupportedMediaType {
+		t.Errorf("non-JSON: got %d", code)
+	}
+	if code := post("application/json", fmt.Sprintf(`{"pid":%d,"start":0,"action":"hup"}`, os.Getpid())); code != http.StatusBadRequest {
+		t.Errorf("unknown action: got %d", code)
+	}
+	if code := post("application/json", `{"pid":99999999,"start":0,"action":"kill"}`); code != http.StatusGone {
+		t.Errorf("missing process: got %d", code)
+	}
+	if code := post("application/json", fmt.Sprintf(`{"pid":%d,"start":0,"action":"pause"}`, os.Getpid())); code != http.StatusForbidden {
+		t.Errorf("self: got %d", code)
+	}
+}

@@ -10,7 +10,8 @@
 **Key Files**:
 - `App.jsx`: Root component — WS setup, visible time range (`span` + `end`, `end === null` means live), debounced history fetching, layout.
 - `utils.js`: Pure data-transform and formatting helpers; all unit-tested.
-- `main.jsx`: Entry point — mounts `App` into the DOM.
+- `main.jsx`: Entry point — checks `GET /api/session`, then mounts `App` or `Login`.
+- `Login.jsx`: Password form for other devices; reloads the page on success so `App` starts with the session cookie.
 
 **Notes**:
 - Tab state (`overview` / `processes` / `alerts`) lives in `App.jsx`. Only the visible tab is polled (`POLLERS`: `/api/processes` every 5 s, `/api/alerts` every 10 s); the timer is cleared on tab switch or unmount.

@@ -11,6 +11,6 @@
 - `MetricGauge.jsx`: Single-value progress bar with label and formatted value.
 - `CpuChart.jsx`, `GpuCard.jsx`, `DiskCard.jsx`, `LoadAvg.jsx`: Domain-specific panels.
 - `AlertsPanel.jsx`: Alerts tab; stateless, ignore-list changes go through `onIgnore`/`onUnignore` callbacks.
-- `ProcessTable.jsx`: Sortable process list (by CPU desc); stateless — receives `processes` array from `App.jsx`.
+- `ProcessTable.jsx`: Process list (paused first, then CPU desc via `sortProcesses` in `../utils.js`); stateless — actions go through `onSignal(process, action)`. Row buttons show on hover via the `.proc-row`/`.proc-actions` rules in `web/index.html`, and only for the user's own processes when `canControl`.
 
 **Relationships**: All data flows down from `../App.jsx`. No inter-component dependencies.

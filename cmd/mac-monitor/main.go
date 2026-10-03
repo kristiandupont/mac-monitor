@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"mac-monitor/internal/alerts"
+	"mac-monitor/internal/auth"
 	"mac-monitor/internal/collector"
 	"mac-monitor/internal/config"
 	"mac-monitor/internal/notify"
@@ -21,7 +22,7 @@ import (
 )
 
 const (
-	addr            = ":8080"
+	port            = 8080
 	collectInterval = 5 * time.Second
 	pruneInterval   = time.Hour
 )
@@ -62,19 +63,16 @@ func main() {
 	go engine.Run(ctx)
 
 	hub := server.NewHub()
-	t := tray.New(cancel, addr)
+	srv := server.New(db, hub, webui.FS(), retention, engine)
+	dash := dashboard{cfg: cfgStore, srv: srv}
+	if err := dash.apply(); err != nil {
+		log.Printf("server: %v", err)
+		cancel() // quits once the tray starts, like before
+	}
+	t := tray.New(cancel, port, dash)
 
 	go runCollector(ctx, db, hub, t, engine)
 	go runPruner(ctx, db, retention)
-
-	go func() {
-		log.Printf("Listening on http://localhost%s", addr)
-		srv := server.New(db, hub, webui.FS(), retention, engine)
-		if err := srv.ListenAndServe(addr); err != nil {
-			log.Printf("server stopped: %v", err)
-			cancel()
-		}
-	}()
 
 	go func() {
 		quit := make(chan os.Signal, 1)
@@ -98,6 +96,54 @@ func dataDir() string {
 		return "."
 	}
 	return dir
+}
+
+// dashboard saves the web settings changed from the menu and applies them.
+type dashboard struct {
+	cfg *config.Store
+	srv *server.Server
+}
+
+func (d dashboard) Settings() (enabled, remote bool) {
+	w := d.cfg.Get().Web
+	return w.Enabled, w.Remote && w.PasswordHash != ""
+}
+
+func (d dashboard) SetEnabled(on bool) error {
+	return d.update(func(w *config.Web) { w.Enabled = on })
+}
+
+// SetRemote always takes a new password when turning access on, so turning
+// it off forgets the old one.
+func (d dashboard) SetRemote(on bool, password string) error {
+	hash := ""
+	if on {
+		var err error
+		if hash, err = auth.HashPassword(password); err != nil {
+			return err
+		}
+	}
+	return d.update(func(w *config.Web) { w.Remote, w.PasswordHash = on, hash })
+}
+
+func (d dashboard) update(fn func(*config.Web)) error {
+	if err := d.cfg.Update(func(c *config.Config) { fn(&c.Web) }); err != nil {
+		return err
+	}
+	return d.apply()
+}
+
+func (d dashboard) apply() error {
+	w := d.cfg.Get().Web
+	switch enabled, remote := d.Settings(); {
+	case !enabled:
+		log.Printf("Web dashboard is off")
+	case remote:
+		log.Printf("Listening on port %d (other devices need the password)", port)
+	default:
+		log.Printf("Listening on http://localhost:%d", port)
+	}
+	return d.srv.Apply(server.Settings{Port: port, Enabled: w.Enabled, Remote: w.Remote, PasswordHash: w.PasswordHash})
 }
 
 func sendNative(ctx context.Context, n storage.Notification) error {

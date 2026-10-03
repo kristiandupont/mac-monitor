@@ -1,10 +1,14 @@
 package collector
 
 import (
+	"os"
 	"sync"
 	"time"
 
+	"mac-monitor/internal/procctl"
+
 	"github.com/shirou/gopsutil/v3/process"
+	"golang.org/x/sys/unix"
 )
 
 type ProcessStat struct {
@@ -12,7 +16,16 @@ type ProcessStat struct {
 	Name       string  `json:"name"`
 	CPUPercent float64 `json:"cpu_percent"`
 	MemRSS     uint64  `json:"mem_rss"`
+	// "running", "sleeping", "stopped" (paused), "zombie" or "idle".
+	State string `json:"state"`
+	// Owned by the current user, so it can be signalled.
+	Own bool `json:"own"`
+	// Microseconds since the epoch; see procctl.StartTime.
+	Start int64 `json:"start"`
 }
+
+// p_stat values from <sys/proc.h>.
+var procStates = map[int8]string{1: "idle", 2: "running", 3: "sleeping", 4: "stopped", 5: "zombie"}
 
 type procTimes struct {
 	user   float64
@@ -35,21 +48,26 @@ func init() {
 }
 
 func CollectProcesses() ([]ProcessStat, bool, error) {
-	procs, err := process.Processes()
+	// One sysctl for every process's state, owner and start time. (gopsutil's
+	// Status() runs ps once per process.)
+	kprocs, err := unix.SysctlKinfoProcSlice("kern.proc.all")
 	if err != nil {
 		return nil, false, err
 	}
+	uid := uint32(os.Getuid())
 
 	now := time.Now()
-	newTimes := make(map[int32]procTimes, len(procs))
-	stats := make([]ProcessStat, 0, len(procs))
+	newTimes := make(map[int32]procTimes, len(kprocs))
+	stats := make([]ProcessStat, 0, len(kprocs))
 
 	procCache.mu.Lock()
 	prev := procCache.times
 	ready := !procCache.lastCall.IsZero() && now.Sub(procCache.lastCall) <= staleThreshold
 	procCache.mu.Unlock()
 
-	for _, p := range procs {
+	for i := range kprocs {
+		kp := &kprocs[i]
+		p := &process.Process{Pid: kp.Proc.P_pid}
 		name, err := p.Name()
 		if err != nil {
 			name = "?"
@@ -86,6 +104,9 @@ func CollectProcesses() ([]ProcessStat, bool, error) {
 			Name:       name,
 			CPUPercent: cpuPct,
 			MemRSS:     rss,
+			State:      procStates[kp.Proc.P_stat],
+			Own:        kp.Eproc.Pcred.P_ruid == uid,
+			Start:      procctl.StartTime(kp),
 		})
 	}
 

@@ -20,6 +20,18 @@ type Config struct {
 	// How long snapshots are kept, e.g. "24h" or "7d".
 	Retention Duration `json:"retention"`
 	Alerts    Alerts   `json:"alerts"`
+	Web       Web      `json:"web"`
+}
+
+// Web controls the dashboard server. It is changed from the menu bar.
+type Web struct {
+	// Serve the dashboard at all.
+	Enabled bool `json:"enabled"`
+	// Listen on all interfaces instead of only localhost. Only takes effect
+	// with a password; other devices must log in with it.
+	Remote bool `json:"remote"`
+	// See auth.HashPassword. Set from the menu, not by hand.
+	PasswordHash string `json:"password_hash,omitempty"`
 }
 
 type Alerts struct {
@@ -63,6 +75,7 @@ func Default() Config {
 			},
 			Disk: DiskAlert{WarnPercent: 90, CriticalPercent: 95},
 		},
+		Web: Web{Enabled: true},
 	}
 }
 

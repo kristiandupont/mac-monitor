@@ -1,5 +1,5 @@
 import {describe, it, expect} from "vitest";
-import {fmtBytes, netRates, diskIORates, primaryIface, primaryDisk, toPoints, timeTicks, fmtTick} from "./utils.js";
+import {fmtBytes, netRates, diskIORates, primaryIface, primaryDisk, toPoints, timeTicks, fmtTick, sortProcesses} from "./utils.js";
 
 describe("fmtBytes", () => {
   it("formats raw bytes", () => expect(fmtBytes(500)).toBe("500 B/s"));
@@ -173,5 +173,17 @@ describe("fmtTick", () => {
     const t = new Date(2026, 0, 1, 9, 5, 30).getTime();
     expect(fmtTick(t, 10_000)).toBe("09:05:30");
     expect(fmtTick(t, 300_000)).toBe("09:05");
+  });
+});
+
+describe("sortProcesses", () => {
+  it("puts paused processes first, then sorts by CPU", () => {
+    const procs = [
+      {pid: 1, cpu_percent: 5, state: "running"},
+      {pid: 2, cpu_percent: 0, state: "stopped"},
+      {pid: 3, cpu_percent: 50, state: "sleeping"},
+    ];
+    expect(sortProcesses(procs).map(p => p.pid)).toEqual([2, 3, 1]);
+    expect(procs.map(p => p.pid)).toEqual([1, 2, 3]); // input untouched
   });
 });

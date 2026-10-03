@@ -74,6 +74,8 @@ function* App() {
   let tab = "overview"; // "overview" | "processes" | "alerts"
   let processes = null;
   let cpuReady = false;
+  let canControl = false;
+  let processError = null;
   let alertStatus = null;
   let alertError = null;
   let pollTimer = null;
@@ -87,9 +89,27 @@ function* App() {
       .then((data) => {
         processes = data?.processes ?? [];
         cpuReady = data?.cpu_ready ?? false;
+        canControl = data?.can_control ?? false;
         this.refresh();
       })
       .catch(() => {});
+  };
+
+  // action: "terminate" | "kill" | "pause" | "resume"
+  const signalProcess = (p, action) => {
+    fetch("/api/processes/signal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pid: p.pid, start: p.start, action }),
+    })
+      .then(async (r) => {
+        processError = r.ok ? null : `${p.name}: ${(await r.text()).trim()}`;
+        fetchProcesses();
+      })
+      .catch((e) => {
+        processError = String(e);
+        this.refresh();
+      });
   };
 
   const fetchAlerts = () => {
@@ -450,7 +470,13 @@ function* App() {
               </div>
             ) : tab === "processes" ? (
               <section style="background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 20px;">
-                <ProcessTable processes={processes} cpuReady={cpuReady} />
+                <ProcessTable
+                  processes={processes}
+                  cpuReady={cpuReady}
+                  canControl={canControl}
+                  error={processError}
+                  onSignal={signalProcess}
+                />
               </section>
             ) : (
               <section style="background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 20px;">

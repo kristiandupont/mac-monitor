@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mac-monitor/internal/alerts"
@@ -18,9 +19,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool { return true },
-}
+// The default CheckOrigin rejects cross-origin pages. Requests from this Mac
+// skip authentication, so without it any web page open in a local browser
+// could stream the live metrics.
+var upgrader = websocket.Upgrader{}
 
 type wsClient struct {
 	send chan *collector.Snapshot
@@ -71,10 +73,18 @@ type Server struct {
 	mux       *http.ServeMux
 	retention time.Duration
 	alerts    AlertService
+
+	settings atomic.Pointer[Settings] // read by requireAuth on every request
+	mu       sync.Mutex               // guards http
+	http     *http.Server             // nil while not serving
 }
 
+// New creates a server that isn't listening yet; see Apply.
 func New(db *storage.DB, hub *Hub, static fs.FS, retention time.Duration, alerts AlertService) *Server {
 	s := &Server{db: db, hub: hub, mux: http.NewServeMux(), retention: retention, alerts: alerts}
+	s.settings.Store(&Settings{})
+	s.mux.HandleFunc("GET /api/session", s.handleSession)
+	s.mux.HandleFunc("POST /api/session", s.handleLogin)
 	s.mux.HandleFunc("/api/config", s.handleConfig)
 	s.mux.HandleFunc("GET /api/alerts", s.handleAlerts)
 	s.mux.HandleFunc("POST /api/alerts/ignore", s.handleIgnore)
@@ -83,12 +93,9 @@ func New(db *storage.DB, hub *Hub, static fs.FS, retention time.Duration, alerts
 	s.mux.HandleFunc("/api/history", s.handleHistory)
 	s.mux.HandleFunc("/api/latest", s.handleLatest)
 	s.mux.HandleFunc("/api/processes", s.handleProcesses)
+	s.mux.HandleFunc("POST /api/processes/signal", s.handleSignal)
 	s.mux.Handle("/", http.FileServer(http.FS(static)))
 	return s
-}
-
-func (s *Server) ListenAndServe(addr string) error {
-	return http.ListenAndServe(addr, s.mux)
 }
 
 func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
@@ -170,18 +177,30 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(st)
 }
 
-// handleIgnore takes {"process": "name"}. Requiring a JSON content type means
-// browsers preflight cross-origin requests (which we don't allow), so other
-// web pages can't silently change the ignore list.
-func (s *Server) handleIgnore(w http.ResponseWriter, r *http.Request) {
+// decodeJSON decodes the request body into v, or writes an error and returns
+// false. Requiring a JSON content type means browsers preflight cross-origin
+// requests (which we don't allow), so other web pages can't silently POST.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 		http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
-		return
+		return false
 	}
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// handleIgnore takes {"process": "name"}.
+func (s *Server) handleIgnore(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Process string `json:"process"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Process) == "" {
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Process) == "" {
 		http.Error(w, "expected {\"process\": \"name\"}", http.StatusBadRequest)
 		return
 	}
@@ -213,17 +232,4 @@ func (s *Server) handleLatest(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(snap)
-}
-
-func (s *Server) handleProcesses(w http.ResponseWriter, r *http.Request) {
-	procs, cpuReady, err := collector.CollectProcesses()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(struct {
-		CPUReady  bool                   `json:"cpu_ready"`
-		Processes []collector.ProcessStat `json:"processes"`
-	}{CPUReady: cpuReady, Processes: procs})
 }

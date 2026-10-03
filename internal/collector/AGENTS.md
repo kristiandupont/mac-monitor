@@ -14,6 +14,6 @@
 - `disk.go`: Disk usage and I/O stats; `isUserFacingMount` filtering logic.
 - `gpu.go`: GPU utilization via IOKit (cgo).
 - `proccpu.go`: `ProcessCPUTimes()` (one sysctl + `proc_pidinfo` per process, ~1 ms) and `ProcessName()` for the alert engine's background sampling. Only the current user's processes are readable.
-- `processes.go`: `ProcessStat` type and `CollectProcesses()` — on-demand per-process CPU/memory snapshot. Maintains a package-level CPU-times cache so delta-based CPU% is accurate across repeated calls.
+- `processes.go`: `ProcessStat` type and `CollectProcesses()` — on-demand per-process CPU/memory/state snapshot. Maintains a package-level CPU-times cache so delta-based CPU% is accurate across repeated calls. State, owner and start time come from one `kern.proc.all` sysctl; don't use gopsutil's `Status()`, which runs `ps` per process. Processes whose CPU times can't be read (other users') are skipped, so nearly all listed processes are the user's own.
 
-**Relationships**: No dependencies on other internal packages. `Snapshot` type is imported by `internal/storage` and `internal/server`.
+**Relationships**: Uses `internal/procctl.StartTime` so listed start times match what `Signal` checks; no other internal dependencies. `Snapshot` type is imported by `internal/storage` and `internal/server`.

@@ -11,10 +11,12 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"fmt"
 	"image"
 	"image/png"
 	"log"
 	"math"
+	"os"
 	"os/exec"
 	"strings"
 	"sync/atomic"
@@ -92,16 +94,27 @@ func renderBasePNG() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// Dashboard is the web server as controlled from the menu.
+type Dashboard interface {
+	Settings() (enabled, remote bool)
+	SetEnabled(on bool) error
+	// SetRemote opens (with password) or closes access from other devices.
+	SetRemote(on bool, password string) error
+}
+
+const minPasswordLength = 8
+
 // Tray manages the macOS menu bar icon and menu.
 type Tray struct {
 	cpu         atomic.Int64 // 0–100
 	animateIcon atomic.Bool
 	cancel      func()
-	addr        string
+	port        int
+	dash        Dashboard
 }
 
-func New(cancel func(), addr string) *Tray {
-	return &Tray{cancel: cancel, addr: addr}
+func New(cancel func(), port int, dash Dashboard) *Tray {
+	return &Tray{cancel: cancel, port: port, dash: dash}
 }
 
 func (t *Tray) SetCPU(pct float64) {
@@ -126,6 +139,15 @@ func (t *Tray) Run(ctx context.Context) {
 	openLabel := C.CString("Open Dashboard")
 	C.addMenuItemCStr(openLabel, C.int(menuItemOpen))
 	C.free(unsafe.Pointer(openLabel))
+
+	C.addMenuSeparatorItem()
+
+	addMenuItem("Web Dashboard", menuItemWeb, true)
+	addMenuItem("Accessible from Other Devices", menuItemRemote, true)
+	C.setMenuItemIndent(C.int(menuItemRemote), 1)
+	addMenuItem("Change Password…", menuItemPassword, false)
+	C.setMenuItemIndent(C.int(menuItemPassword), 1)
+	t.syncDashboardItems()
 
 	C.addMenuSeparatorItem()
 
@@ -162,6 +184,74 @@ func (t *Tray) Run(ctx context.Context) {
 	C.runCocoaApp() // blocks until quitCocoaApp is called
 }
 
+func addMenuItem(title string, id int, checkbox bool) {
+	cs := C.CString(title)
+	defer C.free(unsafe.Pointer(cs))
+	if checkbox {
+		C.addCheckboxMenuItemCStr(cs, C.int(id), 0)
+	} else {
+		C.addMenuItemCStr(cs, C.int(id))
+	}
+}
+
+// syncDashboardItems updates the dashboard menu items to the saved settings.
+func (t *Tray) syncDashboardItems() {
+	enabled, remote := t.dash.Settings()
+	C.setMenuItemEnabled(C.int(menuItemOpen), boolToInt(enabled))
+	C.setMenuItemChecked(C.int(menuItemWeb), boolToInt(enabled))
+	C.setMenuItemChecked(C.int(menuItemRemote), boolToInt(remote))
+	C.setMenuItemEnabled(C.int(menuItemRemote), boolToInt(enabled))
+	C.setMenuItemHidden(C.int(menuItemPassword), boolToInt(!enabled || !remote))
+}
+
+// promptForPassword asks for a new remote-access password; ok is false if
+// the user cancelled.
+func (t *Tray) promptForPassword(title, button string) (password string, ok bool) {
+	host, _ := os.Hostname()
+	info := fmt.Sprintf("Other devices on your network can then open the dashboard at http://%s:%d after entering this password. This Mac never needs it.\n\nThe connection isn't encrypted, so only use this on networks you trust.", host, t.port)
+	cTitle, cInfo, cButton := C.CString(title), C.CString(info), C.CString(button)
+	defer C.free(unsafe.Pointer(cTitle))
+	defer C.free(unsafe.Pointer(cInfo))
+	defer C.free(unsafe.Pointer(cButton))
+	res := C.promptForPassword(cTitle, cInfo, cButton, C.int(minPasswordLength))
+	if res == nil {
+		return "", false
+	}
+	defer C.free(unsafe.Pointer(res))
+	return C.GoString(res), true
+}
+
+func showAlert(title string, err error) {
+	log.Printf("%s: %v", title, err)
+	cTitle, cInfo := C.CString(title), C.CString(err.Error())
+	defer C.free(unsafe.Pointer(cTitle))
+	defer C.free(unsafe.Pointer(cInfo))
+	C.showAlert(cTitle, cInfo)
+}
+
+func (t *Tray) handleDashboardItem(itemID int) {
+	enabled, remote := t.dash.Settings()
+	var err error
+	switch itemID {
+	case menuItemWeb:
+		err = t.dash.SetEnabled(!enabled)
+	case menuItemRemote:
+		if remote {
+			err = t.dash.SetRemote(false, "")
+		} else if pw, ok := t.promptForPassword("Allow Access from Other Devices", "Allow Access"); ok {
+			err = t.dash.SetRemote(true, pw)
+		}
+	case menuItemPassword:
+		if pw, ok := t.promptForPassword("Change Password", "Change Password"); ok {
+			err = t.dash.SetRemote(true, pw)
+		}
+	}
+	if err != nil {
+		showAlert("Couldn't change the dashboard settings", err)
+	}
+	t.syncDashboardItems()
+}
+
 func boolToInt(b bool) C.int {
 	if b {
 		return 1
@@ -178,7 +268,9 @@ func (t *Tray) handleEvents(ctx context.Context) {
 		case itemID := <-menuClickCh:
 			switch itemID {
 			case menuItemOpen:
-				exec.Command("open", "http://localhost"+t.addr).Run() //nolint:errcheck
+				exec.Command("open", fmt.Sprintf("http://localhost:%d", t.port)).Run() //nolint:errcheck
+			case menuItemWeb, menuItemRemote, menuItemPassword:
+				t.handleDashboardItem(itemID)
 			case menuItemAnimateIcon:
 				next := !t.animateIcon.Load()
 				t.animateIcon.Store(next)

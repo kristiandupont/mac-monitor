@@ -129,3 +129,11 @@ export function fmtTick(ms, stepMs) {
   if (stepMs < 60000) return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+// Paused (stopped) processes first, since they're easy to lose among
+// hundreds of idle ones and the user probably wants to resume them; then by
+// CPU, highest first.
+export function sortProcesses(processes) {
+  const paused = (p) => (p.state === "stopped" ? 0 : 1);
+  return [...processes].sort((a, b) => paused(a) - paused(b) || b.cpu_percent - a.cpu_percent);
+}

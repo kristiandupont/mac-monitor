@@ -9,10 +9,13 @@ import "C"
 var menuClickCh = make(chan int, 4)
 
 const (
-	menuItemOpen           = 1
-	menuItemQuit           = 2
-	menuItemAnimateIcon    = 3
-	menuItemLaunchAtLogin  = 4
+	menuItemOpen          = 1
+	menuItemQuit          = 2
+	menuItemAnimateIcon   = 3
+	menuItemLaunchAtLogin = 4
+	menuItemWeb           = 5
+	menuItemRemote        = 6
+	menuItemPassword      = 7
 )
 
 //export onMenuItemClicked

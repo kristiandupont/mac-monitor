@@ -28,7 +28,8 @@ The binary embeds the compiled frontend. The database (`mac-monitor.db`) and set
     "repeat": "1d",
     "cpu": { "percent": 80, "duration": "5m", "ignore": [] },
     "disk": { "warn_percent": 90, "critical_percent": 95 }
-  }
+  },
+  "web": { "enabled": true, "remote": false }
 }
 ```
 
@@ -46,6 +47,17 @@ Delivery channels:
 - `command`: run with `/bin/sh -c`. Details come in `MM_ALERT_KEY`, `MM_ALERT_KIND`, `MM_ALERT_SUBJECT`, `MM_ALERT_LEVEL` (`warning`/`critical`), `MM_ALERT_TITLE`, `MM_ALERT_BODY`, `MM_ALERT_ATTEMPT`, and as JSON on stdin. Exit status 0 counts as delivered. For example, `curl -fsS -d "$MM_ALERT_BODY" ntfy.sh/my-topic`.
 
 Failed deliveries are retried after 1 min, 5 min, 15 min, 1 h and 3 h, then marked failed. The Alerts tab shows each delivery's status and last error.
+
+## Web dashboard
+
+Controlled from the menu bar item (changes apply immediately and are saved in `config.json` under `web`):
+
+- **Web Dashboard** turns the server on or off. Collection and alerts continue either way.
+- **Accessible from Other Devices** listens on all interfaces instead of only `localhost`, after asking for a password (at least 8 characters). Other devices must log in with it; this Mac never needs to. Turning access off forgets the password, and **Change Password…** logs out every device. The connection is plain HTTP, so only use this on networks you trust (or over a VPN such as Tailscale).
+
+Until access from other devices is turned on, the dashboard is only reachable from this Mac. (Before this setting existed it listened on all interfaces without a password.)
+
+The Processes tab can pause, resume, quit (`SIGTERM`) and force quit (`SIGKILL`) your own processes; paused ones are listed first. Quitting a GUI app this way skips its "save changes?" prompts. The App Store version can't do this, as App Sandbox doesn't allow signalling other processes, so the buttons are hidden there.
 
 ## Architecture
 
@@ -84,6 +96,8 @@ Failed deliveries are retried after 1 min, 5 min, 15 min, 1 h and 3 h, then mark
 | `internal/config/`    | Loads `config.json` from the data directory (created with defaults on first run).                                                                                                                       |
 | `internal/storage/`   | SQLite via [modernc.org/sqlite](https://pkg.go.dev/modernc.org/sqlite) (pure Go, no CGo). Schema migration using `addColumnIfMissing` so new columns can be added without breaking existing databases. |
 | `internal/server/`    | `net/http` server with a WebSocket hub for live metric streaming. Historical data served via `/api/history?from=&to=&step=` (`step` > 1 buckets rows server-side).                                                                                 |
+| `internal/auth/`      | Password hashing (PBKDF2) and session tokens for access from other devices.                                                                                                                            |
+| `internal/procctl/`   | Pause/resume/quit/force quit for the Processes tab (not available under App Sandbox).                                                                                                                  |
 
 ### Frontend
 
