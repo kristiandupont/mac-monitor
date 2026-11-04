@@ -4,6 +4,7 @@
 #include "statusbar.h"
 
 extern void onMenuItemClicked(int itemID);
+extern void onMenuWillOpen(void);
 
 static NSStatusItem* gItem        = nil;
 static NSMenu*       gMenu        = nil;
@@ -11,14 +12,27 @@ static NSView*       gIconView    = nil;
 static CALayer*      gRotateLayer = nil;
 static CALayer*      gMaskLayer   = nil;
 
-@interface MenuTarget : NSObject
+@interface MenuTarget : NSObject <NSMenuDelegate>
 @end
 @implementation MenuTarget
 - (void)menuItemClicked:(id)sender {
     onMenuItemClicked((int)((NSMenuItem*)sender).tag);
 }
+- (void)menuWillOpen:(NSMenu*)menu {
+    onMenuWillOpen();
+}
 @end
 static MenuTarget* gTarget = nil;
+
+// Runs block now on the main thread (so items updated from menuWillOpen are
+// right before the menu draws), otherwise queues it there.
+static void onMain(dispatch_block_t block) {
+    if ([NSThread isMainThread]) {
+        block();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), block);
+    }
+}
 
 void initCocoaApp(void) {
     [NSApplication sharedApplication];
@@ -62,6 +76,7 @@ void setupStatusItem(const char* tooltip) {
 
     gMenu = [[NSMenu alloc] initWithTitle:@""];
     [gMenu setAutoenablesItems:NO];
+    gMenu.delegate = gTarget;
     gItem.menu = gMenu;
 }
 
@@ -119,7 +134,7 @@ void addCheckboxMenuItemCStr(const char* title, int itemID, int checked) {
 }
 
 void setMenuItemChecked(int itemID, int checked) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    onMain(^{
         NSMenuItem* item = [gMenu itemWithTag:itemID];
         if (item) {
             item.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
@@ -128,13 +143,13 @@ void setMenuItemChecked(int itemID, int checked) {
 }
 
 void setMenuItemEnabled(int itemID, int enabled) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    onMain(^{
         [gMenu itemWithTag:itemID].enabled = enabled ? YES : NO;
     });
 }
 
 void setMenuItemHidden(int itemID, int hidden) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    onMain(^{
         [gMenu itemWithTag:itemID].hidden = hidden ? YES : NO;
     });
 }

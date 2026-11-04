@@ -41,8 +41,15 @@ func (e *Engine) runCPUSampler(ctx context.Context) {
 }
 
 func (e *Engine) sampleCPUOnce() {
-	cfg := e.cfg.Get().Alerts.CPU
+	all := e.cfg.Get().Alerts
+	cfg := all.CPU
 	st := &e.cpu
+	if !all.Enabled {
+		// Keep the alerts, drop the samples: turning alerts back on then works
+		// like a restart, so ongoing alerts are picked up rather than re-sent.
+		st.prev, st.procs = nil, nil
+		return
+	}
 	if cfg.Percent <= 0 {
 		st.prev, st.procs = nil, nil
 		e.resolveCPU(nil)

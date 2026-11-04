@@ -102,6 +102,12 @@ type Dashboard interface {
 	SetRemote(on bool, password string) error
 }
 
+// Alerts is the alert master switch as controlled from the menu.
+type Alerts interface {
+	Enabled() bool
+	SetEnabled(on bool) error
+}
+
 const minPasswordLength = 8
 
 // Tray manages the macOS menu bar icon and menu.
@@ -111,10 +117,11 @@ type Tray struct {
 	cancel      func()
 	port        int
 	dash        Dashboard
+	alerts      Alerts
 }
 
-func New(cancel func(), port int, dash Dashboard) *Tray {
-	return &Tray{cancel: cancel, port: port, dash: dash}
+func New(cancel func(), port int, dash Dashboard, alerts Alerts) *Tray {
+	return &Tray{cancel: cancel, port: port, dash: dash, alerts: alerts}
 }
 
 func (t *Tray) SetCPU(pct float64) {
@@ -150,6 +157,10 @@ func (t *Tray) Run(ctx context.Context) {
 	t.syncDashboardItems()
 
 	C.addMenuSeparatorItem()
+
+	addMenuItem("Alerts", menuItemAlerts, true)
+	t.syncAlertsItem()
+	menuWillOpen = t.syncAlertsItem
 
 	animKey := C.CString("animateIcon")
 	animOn := int(C.loadUserDefaultBool(animKey, 1)) != 0
@@ -202,6 +213,10 @@ func (t *Tray) syncDashboardItems() {
 	C.setMenuItemChecked(C.int(menuItemRemote), boolToInt(remote))
 	C.setMenuItemEnabled(C.int(menuItemRemote), boolToInt(enabled))
 	C.setMenuItemHidden(C.int(menuItemPassword), boolToInt(!enabled || !remote))
+}
+
+func (t *Tray) syncAlertsItem() {
+	C.setMenuItemChecked(C.int(menuItemAlerts), boolToInt(t.alerts.Enabled()))
 }
 
 // promptForPassword asks for a new remote-access password; ok is false if
@@ -271,6 +286,11 @@ func (t *Tray) handleEvents(ctx context.Context) {
 				exec.Command("open", fmt.Sprintf("http://localhost:%d", t.port)).Run() //nolint:errcheck
 			case menuItemWeb, menuItemRemote, menuItemPassword:
 				t.handleDashboardItem(itemID)
+			case menuItemAlerts:
+				if err := t.alerts.SetEnabled(!t.alerts.Enabled()); err != nil {
+					showAlert("Couldn't change the alert settings", err)
+				}
+				t.syncAlertsItem()
 			case menuItemAnimateIcon:
 				next := !t.animateIcon.Load()
 				t.animateIcon.Store(next)

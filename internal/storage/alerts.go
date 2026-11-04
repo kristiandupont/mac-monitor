@@ -30,7 +30,7 @@ type Notification struct {
 	Channel       string `json:"channel"`
 	Title         string `json:"title"`
 	Body          string `json:"body"`
-	Status        string `json:"status"` // pending | sent | failed
+	Status        string `json:"status"` // pending | sent | failed | cancelled
 	Attempts      int    `json:"attempts"`
 	NextAttemptAt int64  `json:"next_attempt_at"`
 	LastError     string `json:"last_error"`
@@ -42,6 +42,8 @@ const (
 	StatusPending = "pending"
 	StatusSent    = "sent"
 	StatusFailed  = "failed"
+	// Came due while alerts were turned off.
+	StatusCancelled = "cancelled"
 )
 
 func migrateAlerts(db *sql.DB) error {

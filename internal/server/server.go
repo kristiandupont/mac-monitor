@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"mac-monitor/internal/alerts"
 	"mac-monitor/internal/collector"
 	"mac-monitor/internal/storage"
 
@@ -29,8 +28,11 @@ type wsClient struct {
 }
 
 type Hub struct {
-	mu      sync.RWMutex
+	mu      sync.Mutex
 	clients map[*wsClient]struct{}
+	// Sent to clients as they connect, so the dashboard has data right away
+	// instead of waiting for the next collection.
+	latest *collector.Snapshot
 }
 
 func NewHub() *Hub {
@@ -39,8 +41,14 @@ func NewHub() *Hub {
 
 func (h *Hub) add(c *wsClient) {
 	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.clients[c] = struct{}{}
-	h.mu.Unlock()
+	if h.latest != nil {
+		select {
+		case c.send <- h.latest:
+		default:
+		}
+	}
 }
 
 func (h *Hub) remove(c *wsClient) {
@@ -50,21 +58,15 @@ func (h *Hub) remove(c *wsClient) {
 }
 
 func (h *Hub) Broadcast(s *collector.Snapshot) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.latest = s
 	for c := range h.clients {
 		select {
 		case c.send <- s:
 		default:
 		}
 	}
-}
-
-// AlertService is the part of *alerts.Engine the API exposes.
-type AlertService interface {
-	Status() (alerts.Status, error)
-	Ignore(process string) error
-	Unignore(process string) error
 }
 
 type Server struct {
@@ -87,6 +89,8 @@ func New(db *storage.DB, hub *Hub, static fs.FS, retention time.Duration, alerts
 	s.mux.HandleFunc("POST /api/session", s.handleLogin)
 	s.mux.HandleFunc("/api/config", s.handleConfig)
 	s.mux.HandleFunc("GET /api/alerts", s.handleAlerts)
+	s.mux.HandleFunc("PATCH /api/alerts/settings", s.handleAlertSettings)
+	s.mux.HandleFunc("POST /api/alerts/test", s.handleAlertTest)
 	s.mux.HandleFunc("POST /api/alerts/ignore", s.handleIgnore)
 	s.mux.HandleFunc("DELETE /api/alerts/ignore", s.handleUnignore)
 	s.mux.HandleFunc("/api/live", s.handleLive)
@@ -167,16 +171,6 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}{RetentionSeconds: int64(s.retention / time.Second)})
 }
 
-func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
-	st, err := s.alerts.Status()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(st)
-}
-
 // decodeJSON decodes the request body into v, or writes an error and returns
 // false. Requiring a JSON content type means browsers preflight cross-origin
 // requests (which we don't allow), so other web pages can't silently POST.
@@ -190,38 +184,6 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	return true
-}
-
-// handleIgnore takes {"process": "name"}.
-func (s *Server) handleIgnore(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Process string `json:"process"`
-	}
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-	if strings.TrimSpace(body.Process) == "" {
-		http.Error(w, "expected {\"process\": \"name\"}", http.StatusBadRequest)
-		return
-	}
-	if err := s.alerts.Ignore(body.Process); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) handleUnignore(w http.ResponseWriter, r *http.Request) {
-	process := r.URL.Query().Get("process")
-	if process == "" {
-		http.Error(w, "missing process", http.StatusBadRequest)
-		return
-	}
-	if err := s.alerts.Unignore(process); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleLatest(w http.ResponseWriter, r *http.Request) {

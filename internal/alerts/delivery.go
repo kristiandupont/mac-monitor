@@ -56,19 +56,12 @@ func (e *Engine) deliverDue(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		err := e.deliver(ctx, n)
-		n.Attempts++
-		now := e.now()
-		switch {
-		case err == nil:
-			n.Status, n.SentAt, n.LastError = storage.StatusSent, now.Unix(), ""
-		case n.Attempts > len(retryBackoff):
-			n.Status, n.LastError = storage.StatusFailed, err.Error()
-		default:
-			n.NextAttemptAt, n.LastError = now.Add(retryBackoff[n.Attempts-1]).Unix(), err.Error()
-		}
-		if err != nil {
-			log.Printf("alerts: deliver %s via %s (attempt %d): %v", n.AlertKey, n.Channel, n.Attempts, err)
+		if e.cfg.Get().Alerts.Enabled {
+			e.attempt(ctx, &n)
+		} else {
+			// Turned off after this was queued. Sending it once alerts are
+			// back on would be stale news.
+			n.Status, n.LastError = storage.StatusCancelled, "alerts were turned off"
 		}
 		if err := e.store.UpdateNotification(n); err != nil {
 			log.Printf("alerts: update notification: %v", err)
@@ -76,17 +69,65 @@ func (e *Engine) deliverDue(ctx context.Context) {
 	}
 }
 
-func (e *Engine) deliver(ctx context.Context, n storage.Notification) error {
-	send, ok := e.channels[n.Channel]
-	if !ok {
-		return fmt.Errorf("%s notifications are not available", n.Channel)
+// attempt delivers n once and records the outcome in it.
+func (e *Engine) attempt(ctx context.Context, n *storage.Notification) {
+	err := e.deliver(ctx, *n)
+	n.Attempts++
+	now := e.now()
+	switch {
+	case err == nil:
+		n.Status, n.SentAt, n.LastError = storage.StatusSent, now.Unix(), ""
+	case n.Attempts > len(retryBackoff):
+		n.Status, n.LastError = storage.StatusFailed, err.Error()
+	default:
+		n.NextAttemptAt, n.LastError = now.Add(retryBackoff[n.Attempts-1]).Unix(), err.Error()
 	}
+	if err != nil {
+		log.Printf("alerts: deliver %s via %s (attempt %d): %v", n.AlertKey, n.Channel, n.Attempts, err)
+	}
+}
+
+func (e *Engine) deliver(ctx context.Context, n storage.Notification) error {
 	if !slices.Contains(enabledChannels(e.cfg.Get().Alerts), n.Channel) {
-		return fmt.Errorf("%s notifications have been disabled in config", n.Channel)
+		return fmt.Errorf("%s notifications have been turned off", n.Channel)
+	}
+	return e.send(ctx, n.Channel, n)
+}
+
+func (e *Engine) send(ctx context.Context, channel string, n storage.Notification) error {
+	send, ok := e.channels[channel]
+	if !ok {
+		return fmt.Errorf("%s notifications are not available", channel)
 	}
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
 	return send(ctx, n)
+}
+
+// TestResult is how a test notification went on one channel.
+type TestResult struct {
+	Channel string `json:"channel"`
+	Error   string `json:"error,omitempty"`
+}
+
+// SendTest sends a notification through each configured channel right away,
+// bypassing the queue (no retries, no history), so the user can check their
+// setup. It works while alerts are off.
+func (e *Engine) SendTest(ctx context.Context) []TestResult {
+	n := storage.Notification{
+		AlertKey: KindTest, Kind: KindTest, Subject: "Mac Monitor", Level: LevelWarning,
+		Title: "Test notification", Body: "Mac Monitor alerts will arrive like this.",
+		CreatedAt: e.now().Unix(),
+	}
+	results := []TestResult{}
+	for _, ch := range enabledChannels(e.cfg.Get().Alerts) {
+		r := TestResult{Channel: ch}
+		if err := e.send(ctx, ch, n); err != nil {
+			r.Error = err.Error()
+		}
+		results = append(results, r)
+	}
+	return results
 }
 
 func levelName(level int) string {

@@ -167,7 +167,7 @@ func TestDiskUnmountResolves(t *testing.T) {
 }
 
 func activeCount(e *Engine) int {
-	st, _ := e.Status()
+	st, _ := e.Status(false)
 	n := 0
 	for _, a := range st.Alerts {
 		if a.Level > 0 {
@@ -207,7 +207,7 @@ func TestCPUAlertNeedsSustainedLoad(t *testing.T) {
 	expectTitles(t, "still busy", h.deliver(e), "High CPU: spiky")
 
 	h.cpuStep(e, map[int32]float64{1: 10, 2: 100})
-	st, _ := e.Status()
+	st, _ := e.Status(false)
 	if len(st.Alerts) != 2 || st.Alerts[0].Subject != "spiky" || st.Alerts[1].Level != LevelResolved {
 		t.Errorf("after render calmed down: %+v", st.Alerts)
 	}

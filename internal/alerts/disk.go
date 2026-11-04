@@ -17,7 +17,11 @@ func (e *Engine) ObserveSnapshot(s *collector.Snapshot) {
 	if len(s.DiskStats) == 0 {
 		return // collection failed; don't treat that as "all disks fine"
 	}
-	cfg := e.cfg.Get().Alerts.Disk
+	all := e.cfg.Get().Alerts
+	if !all.Enabled {
+		return
+	}
+	cfg := all.Disk
 	e.mu.Lock()
 	defer e.mu.Unlock()
 

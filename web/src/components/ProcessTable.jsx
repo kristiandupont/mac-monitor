@@ -19,10 +19,14 @@ const button = (color = "#8b949e") =>
 
 const badge = "margin-left: 8px; padding: 0 6px; border-radius: 8px; border: 1px solid #d29922; color: #d29922; font-size: 11px;";
 
+// Names of processes that are part of macOS are dimmed, so the user's own
+// apps and tools stand out.
+const SYSTEM_NAME = "#6e7681";
+
 // processes: GET /api/processes `processes` (or null while loading)
 // canControl: false in the App Store build, where processes can't be signalled
 // onSignal(process, action): action is "terminate" | "kill" | "pause" | "resume"
-export function ProcessTable({processes, cpuReady, canControl, error, onSignal}) {
+export function ProcessTable({processes, canControl, error, onSignal}) {
   if (!processes) {
     return (
       <p style="color: #8b949e; text-align: center; padding: 40px 0;">
@@ -38,6 +42,9 @@ export function ProcessTable({processes, cpuReady, canControl, error, onSignal})
   return (
     <div style="font-size: 13px; color: #e6edf3;">
       {error && <p style="color: #f85149; margin-bottom: 12px;">{error}</p>}
+      <p style="font-size: 12px; color: #8b949e; margin-bottom: 8px;">
+        <span style={`color: ${SYSTEM_NAME};`}>Dimmed names</span> are part of macOS.
+      </p>
 
       {/* header */}
       <div style="display: flex; border-bottom: 1px solid #30363d; margin-bottom: 2px;">
@@ -56,12 +63,15 @@ export function ProcessTable({processes, cpuReady, canControl, error, onSignal})
             <div key={p.pid} class="proc-row"
               style="display: flex; border-bottom: 1px solid #21262d; align-items: center;"
             >
-              <span style={cellStyle(COL.name)} title={p.name}>
+              <span
+                style={`${cellStyle(COL.name)}${p.system ? ` color: ${SYSTEM_NAME};` : ""}`}
+                title={p.system ? `${p.name} (part of macOS)` : p.name}
+              >
                 {p.name}
                 {paused && <span style={badge}>Paused</span>}
               </span>
               <span style={`${cellStyle(COL.cpu)}; color: ${cpuColor(p.cpu_percent)};`}>
-                {cpuReady ? p.cpu_percent.toFixed(1) : ""}
+                {p.cpu_percent.toFixed(1)}
               </span>
               <span style={cellStyle(COL.mem)}>{fmtSize(p.mem_rss)}</span>
               <span style={`${cellStyle(COL.pid)}; color: #8b949e;`}>{p.pid}</span>

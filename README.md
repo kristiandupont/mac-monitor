@@ -23,6 +23,7 @@ The binary embeds the compiled frontend. The database (`mac-monitor.db`) and set
 {
   "retention": "1d",
   "alerts": {
+    "enabled": true,
     "native": true,
     "command": "",
     "repeat": "1d",
@@ -33,9 +34,13 @@ The binary embeds the compiled frontend. The database (`mac-monitor.db`) and set
 }
 ```
 
-Durations accept Go syntax (`90s`, `12h`) or days (`7d`). Restart to apply changes; old data is pruned and the file compacted at startup.
+Durations accept Go syntax (`90s`, `12h`) or days (`7d`). Restart to apply changes made to the file; old data is pruned and the file compacted at startup. Settings changed from the menu bar or the dashboard are saved here and apply immediately.
 
 ## Alerts
+
+Everything below can be changed in the dashboard's Alerts tab, which also has a **Send Test Notification** button that tries each delivery method right away (the command sees `MM_ALERT_KIND=test`). The shell command can only be seen and changed from the Mac itself, not from other devices.
+
+**Alerts** in the menu bar (or the switch at the top of the Alerts tab) turns them off and on. While off, nothing is checked or sent, and retries that come due are cancelled rather than sent late. When turned back on, ongoing alerts you've already been told about aren't repeated, but anything new or worse is.
 
 - **CPU:** a process using more than `cpu.percent` of one core (as in Activity Monitor) for `cpu.duration`. It clears when the process drops below half that. Processes in `cpu.ignore` are never reported; add to the list from the notification ("Don't Alert for This App") or the Alerts tab. Only processes owned by the current user can be measured.
 - **Disk:** used space at `warn_percent` / `critical_percent`, with 2 points of hysteresis. Set a value to 0 to disable it.
@@ -57,7 +62,7 @@ Controlled from the menu bar item (changes apply immediately and are saved in `c
 
 Until access from other devices is turned on, the dashboard is only reachable from this Mac. (Before this setting existed it listened on all interfaces without a password.)
 
-The Processes tab can pause, resume, quit (`SIGTERM`) and force quit (`SIGKILL`) your own processes; paused ones are listed first. Quitting a GUI app this way skips its "save changes?" prompts. The App Store version can't do this, as App Sandbox doesn't allow signalling other processes, so the buttons are hidden there.
+The Processes tab lists processes by CPU use, with the names of those that are part of macOS (from `/System`, `/usr`, `/bin` and `/sbin`, including Apple's built-in apps such as Safari and Terminal) dimmed so your own stand out. It can pause, resume, quit (`SIGTERM`) and force quit (`SIGKILL`) your own processes; paused ones are listed first. Quitting a GUI app this way skips its "save changes?" prompts. The App Store version can't do this, as App Sandbox doesn't allow signalling other processes, so the buttons are hidden there.
 
 ## Architecture
 
@@ -109,7 +114,7 @@ Built with [Vite](https://vitejs.dev/) and [CrankJS](https://crank.js.org/). Cra
 | `web/src/components/LineChart.jsx`   | Chart.js line chart on a linear time axis. Accepts `datasets`, `xMin`/`xMax`, `onView`, `yMax`, and `formatY` props; handles zoom and pan. |
 | `web/src/components/MetricGauge.jsx` | Horizontal progress bar for a single metric (works with both percentages and bytes).   |
 | `web/src/components/GpuCard.jsx`     | GPU utilization and memory (read from IOKit's `IOAccelerator` entries).                |
-| `web/src/components/AlertsPanel.jsx` | Alerts tab: active/recent alerts, delivery status, CPU ignore list.                    |
+| `web/src/components/AlertsPanel/`    | Alerts tab: on/off, active/recent alerts, delivery status, settings, CPU ignore list.  |
 | `web/src/components/DiskCard.jsx`    | Disk space per user-facing volume (filters out internal APFS system volumes).          |
 
 ### Data flow

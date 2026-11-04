@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -93,6 +94,20 @@ func TestStoreUpdatePersists(t *testing.T) {
 	}
 	if want := []string{"ffmpeg"}; !reflect.DeepEqual(reloaded.Alerts.CPU.Ignore, want) || !reflect.DeepEqual(store.Get().Alerts.CPU.Ignore, want) {
 		t.Errorf("ignore list: file %v, store %v", reloaded.Alerts.CPU.Ignore, store.Get().Alerts.CPU.Ignore)
+	}
+}
+
+func TestStoreUpdateRefusesInvalid(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg, _ := Load(path)
+	store := NewStore(path, cfg)
+	before, _ := os.ReadFile(path)
+	err := store.Update(func(c *Config) { c.Alerts.Native = false; c.Alerts.CPU.Duration = 0 })
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("got %v, want ErrInvalid", err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) || !store.Get().Alerts.Native {
+		t.Error("invalid update was partly applied")
 	}
 }
 

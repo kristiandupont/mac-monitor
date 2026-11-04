@@ -16,6 +16,9 @@ import (
 
 const DefaultRetention = 24 * time.Hour
 
+// ErrInvalid wraps the error Update returns for settings that fail validation.
+var ErrInvalid = errors.New("invalid setting")
+
 type Config struct {
 	// How long snapshots are kept, e.g. "24h" or "7d".
 	Retention Duration `json:"retention"`
@@ -35,6 +38,9 @@ type Web struct {
 }
 
 type Alerts struct {
+	// Master switch, also in the menu bar. Off means no rule is evaluated and
+	// nothing is delivered; alert state is kept for when it's turned back on.
+	Enabled bool `json:"enabled"`
 	// Show macOS notifications.
 	Native bool `json:"native"`
 	// Shell command run for each notification (via /bin/sh -c). Details are
@@ -66,8 +72,9 @@ func Default() Config {
 	return Config{
 		Retention: Duration(DefaultRetention),
 		Alerts: Alerts{
-			Native: true,
-			Repeat: Duration(24 * time.Hour),
+			Enabled: true,
+			Native:  true,
+			Repeat:  Duration(24 * time.Hour),
 			CPU: CPUAlert{
 				Percent:  80,
 				Duration: Duration(5 * time.Minute),
@@ -131,8 +138,8 @@ func write(path string, cfg Config) error {
 	return os.Rename(tmp, path)
 }
 
-// Store holds the live config for settings that can change at runtime (the
-// ignore list) and persists changes back to the file.
+// Store holds the live config for settings that can change at runtime (web
+// access, alerts) and persists changes back to the file.
 type Store struct {
 	mu   sync.RWMutex
 	path string
@@ -162,7 +169,8 @@ func (s *Store) Get() Config {
 	return cfg
 }
 
-// Update applies fn to the config and saves it.
+// Update applies fn to the config and saves it. Changes that fail validation
+// are refused with an error wrapping ErrInvalid.
 func (s *Store) Update(fn func(*Config)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -172,6 +180,9 @@ func (s *Store) Update(fn func(*Config)) error {
 	next := s.cfg
 	next.Alerts.CPU.Ignore = slices.Clone(next.Alerts.CPU.Ignore)
 	fn(&next)
+	if err := next.validate(); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
 	if err := write(s.path, next); err != nil {
 		return err
 	}

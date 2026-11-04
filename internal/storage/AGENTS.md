@@ -11,7 +11,7 @@
 
 - `Prune` also returns free pages to the filesystem (`auto_vacuum = INCREMENTAL`). Databases created before this get a one-time full `VACUUM` on their first prune.
 
-- `alerts` holds one row per alert key (level 0 = resolved); `notifications` is the delivery queue. `SaveAlert` writes an alert and its queued notifications in one transaction. `Prune` also drops resolved alerts and finished notifications older than the retention.
+- `alerts` holds one row per alert key (level 0 = resolved); `notifications` is the delivery queue. `SaveAlert` writes an alert and its queued notifications in one transaction. Notification status is `pending`, `sent`, `failed` or `cancelled` (came due while alerts were off). `Prune` also drops resolved alerts and finished notifications older than the retention.
 
 **Key Files**:
 - `alerts.go`: `Alert`/`Notification` types and their queries.

@@ -16,7 +16,21 @@ const (
 	menuItemWeb           = 5
 	menuItemRemote        = 6
 	menuItemPassword      = 7
+	menuItemAlerts        = 8
 )
+
+// menuWillOpen is set by Tray.Run. It refreshes items whose state can also
+// change elsewhere (alerts can be switched off from the dashboard).
+var menuWillOpen func()
+
+// Called on the main thread just before the menu is shown.
+//
+//export onMenuWillOpen
+func onMenuWillOpen() {
+	if menuWillOpen != nil {
+		menuWillOpen()
+	}
+}
 
 //export onMenuItemClicked
 func onMenuItemClicked(itemID C.int) {

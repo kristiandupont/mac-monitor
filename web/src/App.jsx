@@ -6,7 +6,7 @@ import { CpuChart } from "./components/CpuChart.jsx";
 import { GpuCard } from "./components/GpuCard.jsx";
 import { DiskCard } from "./components/DiskCard.jsx";
 import { ProcessTable } from "./components/ProcessTable.jsx";
-import { AlertsPanel } from "./components/AlertsPanel.jsx";
+import { AlertsPanel } from "./components/AlertsPanel/AlertsPanel.jsx";
 import {
   fmtBytes,
   fmtDateTime,
@@ -19,7 +19,6 @@ import {
 } from "./utils.js";
 
 const PROCESS_POLL_MS = 5000;
-const ALERTS_POLL_MS = 10000;
 const COLLECT_INTERVAL = 5; // seconds, matches the Go collector
 const TARGET_POINTS = 800; // per chart; wider spans are downsampled server-side
 const MIN_SPAN = 5 * 60;
@@ -73,11 +72,8 @@ function* App() {
   let error = null;
   let tab = "overview"; // "overview" | "processes" | "alerts"
   let processes = null;
-  let cpuReady = false;
   let canControl = false;
   let processError = null;
-  let alertStatus = null;
-  let alertError = null;
   let pollTimer = null;
 
   const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -88,7 +84,6 @@ function* App() {
       .then((r) => r.json())
       .then((data) => {
         processes = data?.processes ?? [];
-        cpuReady = data?.cpu_ready ?? false;
         canControl = data?.can_control ?? false;
         this.refresh();
       })
@@ -112,44 +107,10 @@ function* App() {
       });
   };
 
-  const fetchAlerts = () => {
-    fetch("/api/alerts")
-      .then((r) => r.json())
-      .then((data) => {
-        alertStatus = data;
-        this.refresh();
-      })
-      .catch(() => {});
-  };
-
-  const changeIgnore = (method, process) => {
-    const req =
-      method === "POST"
-        ? {
-            method,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ process }),
-          }
-        : { method };
-    const url =
-      method === "POST"
-        ? "/api/alerts/ignore"
-        : `/api/alerts/ignore?process=${encodeURIComponent(process)}`;
-    fetch(url, req)
-      .then(async (r) => {
-        alertError = r.ok ? null : await r.text();
-        fetchAlerts();
-      })
-      .catch((e) => {
-        alertError = String(e);
-        this.refresh();
-      });
-  };
-
-  // Only the visible tab's data is polled.
+  // Only the visible tab's data is polled. (AlertsPanel polls for itself
+  // while it is mounted.)
   const POLLERS = {
     processes: [fetchProcesses, PROCESS_POLL_MS],
-    alerts: [fetchAlerts, ALERTS_POLL_MS],
   };
 
   const stopPolling = () => {
@@ -361,7 +322,7 @@ function* App() {
             ))}
           </nav>
 
-          {snap ? (
+          {snap || tab !== "overview" ? (
             tab === "overview" ? (
               <div>
                 {/* ── metric cards ── */}
@@ -472,7 +433,6 @@ function* App() {
               <section style="background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 20px;">
                 <ProcessTable
                   processes={processes}
-                  cpuReady={cpuReady}
                   canControl={canControl}
                   error={processError}
                   onSignal={signalProcess}
@@ -480,12 +440,7 @@ function* App() {
               </section>
             ) : (
               <section style="background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 20px;">
-                <AlertsPanel
-                  status={alertStatus}
-                  error={alertError}
-                  onIgnore={(p) => changeIgnore("POST", p)}
-                  onUnignore={(p) => changeIgnore("DELETE", p)}
-                />
+                <AlertsPanel />
               </section>
             )
           ) : (

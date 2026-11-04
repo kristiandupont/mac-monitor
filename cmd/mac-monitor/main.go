@@ -51,11 +51,12 @@ func main() {
 	defer cancel()
 
 	var engine *alerts.Engine
+	alertCfg := cfgStore.Get().Alerts
 	notify.Init(func(process string) {
 		if err := engine.Ignore(process); err != nil {
 			log.Printf("ignore %s: %v", process, err)
 		}
-	}, cfgStore.Get().Alerts.Native)
+	}, alertCfg.Enabled && alertCfg.Native)
 	engine, err = alerts.New(db, cfgStore, sendNative)
 	if err != nil {
 		log.Fatalf("alerts: %v", err)
@@ -69,7 +70,7 @@ func main() {
 		log.Printf("server: %v", err)
 		cancel() // quits once the tray starts, like before
 	}
-	t := tray.New(cancel, port, dash)
+	t := tray.New(cancel, port, dash, engine)
 
 	go runCollector(ctx, db, hub, t, engine)
 	go runPruner(ctx, db, retention)

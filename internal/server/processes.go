@@ -10,17 +10,16 @@ import (
 )
 
 func (s *Server) handleProcesses(w http.ResponseWriter, r *http.Request) {
-	procs, cpuReady, err := collector.CollectProcesses()
+	procs, err := collector.CollectProcesses()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(struct {
-		CPUReady   bool                    `json:"cpu_ready"`
 		CanControl bool                    `json:"can_control"`
 		Processes  []collector.ProcessStat `json:"processes"`
-	}{CPUReady: cpuReady, CanControl: procctl.Supported(), Processes: procs})
+	}{CanControl: procctl.Supported(), Processes: procs})
 }
 
 // handleSignal takes {"pid": 123, "start": <ProcessStat.Start>, "action": "pause"}.

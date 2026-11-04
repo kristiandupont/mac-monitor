@@ -16,6 +16,7 @@ import (
 const (
 	KindCPU  = "cpu"
 	KindDisk = "disk"
+	KindTest = "test" // see SendTest
 
 	LevelResolved = 0
 	LevelWarning  = 1
@@ -168,69 +169,18 @@ func enabledChannels(cfg config.Alerts) []string {
 	return chs
 }
 
-// Ignore stops CPU alerts for a process name and resolves any active one.
-func (e *Engine) Ignore(name string) error {
-	name = strings.TrimSpace(name)
-	err := e.cfg.Update(func(c *config.Config) {
-		if !isIgnored(c.Alerts.CPU.Ignore, name) {
-			c.Alerts.CPU.Ignore = append(c.Alerts.CPU.Ignore, name)
-		}
-	})
-	if err != nil {
-		return err
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for key, a := range e.alerts {
-		if a.Kind == KindCPU && strings.EqualFold(a.Subject, name) {
-			e.set(key, a.Kind, a.Subject, LevelResolved, a.Title, a.Body)
-		}
-	}
-	return nil
-}
-
-func (e *Engine) Unignore(name string) error {
-	return e.cfg.Update(func(c *config.Config) {
-		c.Alerts.CPU.Ignore = slices.DeleteFunc(c.Alerts.CPU.Ignore, func(s string) bool {
-			return strings.EqualFold(s, name)
-		})
-	})
-}
-
-func isIgnored(list []string, name string) bool {
-	return slices.ContainsFunc(list, func(s string) bool { return strings.EqualFold(s, name) })
-}
-
 type Status struct {
 	Alerts        []storage.Alert        `json:"alerts"`
 	Notifications []storage.Notification `json:"notifications"`
-	Rules         Rules                  `json:"rules"`
+	Settings      Settings               `json:"settings"`
 }
 
-// Rules summarises the alert config for the UI. The command itself is left
-// out: the server listens on all interfaces and it may contain secrets.
-type Rules struct {
-	Native          bool             `json:"native"`
-	HasCommand      bool             `json:"has_command"`
-	CPUPercent      float64          `json:"cpu_percent"`
-	CPUDurationSecs int64            `json:"cpu_duration_seconds"`
-	CPUIgnore       []string         `json:"cpu_ignore"`
-	Disk            config.DiskAlert `json:"disk"`
-}
-
-// Status returns active alerts, recently resolved ones and recent deliveries.
-func (e *Engine) Status() (Status, error) {
-	cfg := e.cfg.Get().Alerts
+// Status returns active alerts, recently resolved ones, recent deliveries and
+// the settings. withCommand includes the shell command in the settings.
+func (e *Engine) Status(withCommand bool) (Status, error) {
 	st := Status{
-		Alerts: []storage.Alert{},
-		Rules: Rules{
-			Native:          cfg.Native,
-			HasCommand:      strings.TrimSpace(cfg.Command) != "",
-			CPUPercent:      cfg.CPU.Percent,
-			CPUDurationSecs: int64(time.Duration(cfg.CPU.Duration) / time.Second),
-			CPUIgnore:       cfg.CPU.Ignore,
-			Disk:            cfg.Disk,
-		},
+		Alerts:   []storage.Alert{},
+		Settings: settingsFrom(e.cfg.Get().Alerts, withCommand),
 	}
 	cutoff := e.now().Add(-24 * time.Hour).Unix()
 	e.mu.Lock()
