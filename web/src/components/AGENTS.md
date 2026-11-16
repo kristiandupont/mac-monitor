@@ -11,6 +11,7 @@
 - `MetricGauge.jsx`: Single-value progress bar with label and formatted value.
 - `CpuChart.jsx`, `GpuCard.jsx`, `DiskCard.jsx`, `LoadAvg.jsx`: Domain-specific panels.
 - `AlertsPanel/`: Alerts tab — status, settings form, test notification, ignore list.
+- `Footer.jsx`: Link to the landing page (GitHub Pages URL from `landing/vite.config.js` `base`); rendered by both `../App.jsx` and `../Login.jsx`.
 - `ProcessTable.jsx`: Process list (paused first, then CPU desc via `sortProcesses` in `../utils.js`); stateless — actions go through `onSignal(process, action)`. Row buttons show on hover via the `.proc-row`/`.proc-actions` rules in `web/index.html`, and only for the user's own processes when `canControl`. Names of processes that are part of macOS (`system`) are dimmed.
 
 **Relationships**: Data flows down from `../App.jsx`, except for `AlertsPanel/`. No inter-component dependencies.

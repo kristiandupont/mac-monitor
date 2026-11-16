@@ -7,6 +7,7 @@ import { GpuCard } from "./components/GpuCard.jsx";
 import { DiskCard } from "./components/DiskCard.jsx";
 import { ProcessTable } from "./components/ProcessTable.jsx";
 import { AlertsPanel } from "./components/AlertsPanel/AlertsPanel.jsx";
+import { Footer } from "./components/Footer.jsx";
 import {
   fmtBytes,
   fmtDateTime,
@@ -448,6 +449,7 @@ function* App() {
               {error || "Waiting for first data point…"}
             </p>
           )}
+          <Footer />
         </div>
       );
     }

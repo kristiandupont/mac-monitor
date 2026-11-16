@@ -16,7 +16,7 @@ export function GpuCard({gpuStats}) {
         <div key={i}>
           <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px;">
             <h2 style="font-size: 12px; color: #8b949e; text-transform: uppercase; letter-spacing: 0.08em;">GPU</h2>
-            <span style="font-size: 11px; color: #8b949e;">{gpu.name}{gpu.core_count ? ` · ${gpu.core_count} cores` : ""}</span>
+            <span style="font-size: 11px; color: #8b949e;">{gpu.name}{gpu.core_count ? ` · ${gpu.core_count}-core GPU` : ""}</span>
           </div>
 
           <MetricGauge label="Device" value={gpu.device_utilization} color="#bc8cff" />

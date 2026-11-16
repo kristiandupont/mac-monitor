@@ -1,3 +1,5 @@
+import { Footer } from "./components/Footer.jsx";
+
 // Shown to other devices until they log in. On success the page reloads so
 // App starts fresh with the session cookie.
 export function* Login() {
@@ -54,6 +56,7 @@ export function* Login() {
         <p style="color: #6e7681; font-size: 12px; margin-top: 24px;">
           The password is set in the Mac Monitor menu bar item on the monitored Mac.
         </p>
+        <Footer />
       </div>
     );
   }
